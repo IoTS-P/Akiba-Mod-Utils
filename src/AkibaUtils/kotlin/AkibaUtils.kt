@@ -201,46 +201,34 @@ class AkibaUtils(
         )
         try {
 
-        // Open the program from the project so tools (run_script,
-        // script_library, etc.) have access to the Ghidra Program.
-        // For project-based sessions (no binaryId), the program name
-        // is passed via the manual-agent handshake.  For binary-based
-        // sessions, AkibaModule.program was already set at construction.
-        if (program == null) {
-            val programPath = turn.programName
-            if (programPath != null) {
-                logger.info("AkibaUtils: opening program '$programPath' for manual agent turn")
-                try {
-                    // programPath is a full project pathname produced
-                    // by the recursive server-side lookup ("/dir/prog",
-                    // or "/prog" for root-level files).  Split into
-                    // folder + name for openProgram.
-                    val folder = programPath.substringBeforeLast('/', "").ifEmpty { "/" }
-                    val progName = programPath.substringAfterLast('/')
-                    program = WorkspaceManager.project.openProgram(folder, progName, false)
-                } catch (e: Exception) {
-                    logger.error("AkibaUtils: failed to open program '$programPath': ${e.message}", e)
-                }
+        // A turn names the program it works on, and that name decides which Program the
+        // tools see. When the file is gone the turn runs without one: opening some other
+        // program in the project would produce confident answers about the wrong binary.
+        val programPath = turn.programName
+        var programNotice = ""
+        if (program == null && programPath != null) {
+            logger.info("AkibaUtils: opening program '{}' for manual agent turn", programPath)
+            try {
+                // programPath is a full project pathname ("/dir/prog", or "/prog" for a
+                // root-level file): split it into folder + name for openProgram.
+                val folder = programPath.substringBeforeLast('/', "").ifEmpty { "/" }
+                val progName = programPath.substringAfterLast('/')
+                program = WorkspaceManager.project.openProgram(folder, progName, false)
+            } catch (e: Exception) {
+                logger.error("AkibaUtils: failed to open program '{}': {}", programPath, e.message, e)
             }
             if (program == null) {
-                // Fallback: recursively auto-open the first program
-                // found anywhere in the project (subfolders included —
-                // a root-only scan misses organised projects).
-                try {
-                    val project = WorkspaceManager.project
-                    project.projectData.refresh(true)
-                    val firstProgram = findFirstProgramFile(project.projectData.rootFolder)
-                    if (firstProgram != null) {
-                        logger.info("AkibaUtils: auto-opening first program '${firstProgram.pathname}'")
-                        val folder = firstProgram.pathname.substringBeforeLast('/', "").ifEmpty { "/" }
-                        program = project.openProgram(folder, firstProgram.name, false)
-                    } else {
-                        logger.error("AkibaUtils: no program found anywhere in the project")
-                    }
-                } catch (e: Exception) {
-                    logger.error("AkibaUtils: failed to auto-open program: ${e.message}", e)
-                }
+                programNotice = "\n\nThe program this conversation was using ($programPath) could not be " +
+                    "opened — it may have been moved, renamed or deleted. Do not analyse another program " +
+                    "in its place: tell the user to pick the program again in the header and send the " +
+                    "request once more."
             }
+        }
+        if (program == null && programPath == null) {
+            // No binary-based session and no program picked: the turn still runs so the
+            // agent can say what to do, but nothing can be inspected.
+            programNotice = "\n\nThis conversation has no program bound, so nothing can be inspected. " +
+                "Tell the user to import a binary into the project and select it in the header."
         }
         // The project is open right now — publish its tree while that is true. Doing
         // this after the turn runs into a project the module may already have released.
@@ -262,7 +250,7 @@ class AkibaUtils(
         val agent = akibaAgent {
             config(llmConfig)
             tools(toolList)
-            system(noteFor(turn.systemPrompt, lease))
+            system(noteFor(turn.systemPrompt, lease, programNotice))
             session(turn.sessionId)
             memory(persistentChatMemory(agentDbClient, turn.sessionId))
             enrichSystemPrompt(true)
@@ -338,9 +326,11 @@ class AkibaUtils(
     }
 
     /** The turn's system prompt, plus what other sessions did to the program meanwhile. */
-    private fun noteFor(system: String, lease: ProgramScheduler.Lease): String {
-        val note = lease.note() ?: return system
-        return "$system\n\n$note"
+    private fun noteFor(system: String, lease: ProgramScheduler.Lease, extra: String = ""): String {
+        val note = lease.note()
+        val tail = listOfNotNull(note?.takeIf { it.isNotBlank() }, extra.takeIf { it.isNotBlank() })
+        if (tail.isEmpty()) return system
+        return "$system\n\n${tail.joinToString("\n\n")}"
     }
 
     /**
@@ -603,21 +593,6 @@ class AkibaUtils(
             apiKey = apiKey,
             baseUrl = baseUrl,
         )
-    }
-
-    /** Recursively find the first Ghidra Program file in a project
-     *  folder tree (subfolders included). */
-    private fun findFirstProgramFile(
-        folder: ghidra.framework.model.DomainFolder
-    ): ghidra.framework.model.DomainFile? {
-        folder.files.firstOrNull { f ->
-            val doc = f.domainObjectClass
-            doc != null && ghidra.program.model.listing.Program::class.java.isAssignableFrom(doc)
-        }?.let { return it }
-        for (sub in folder.folders) {
-            findFirstProgramFile(sub)?.let { return it }
-        }
-        return null
     }
 
 
