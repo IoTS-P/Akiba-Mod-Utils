@@ -462,6 +462,10 @@ class AkibaUtils(
 
     /** Gives the project back so the UI can use it between turns. */
     private fun releaseProjectQuietly() {
+        // Anything a tool changed in memory is written out first: closing the project
+        // discards it, and the next turn would analyse the original bytes again.
+        runCatching { WorkspaceManager.saveProgram(program) }
+            .onFailure { logger.warn("AkibaUtils: could not save the program before release: ${it.message}") }
         runCatching {
             if (WorkspaceManager.isProjectInitialized) {
                 WorkspaceManager.releaseActiveProject()
