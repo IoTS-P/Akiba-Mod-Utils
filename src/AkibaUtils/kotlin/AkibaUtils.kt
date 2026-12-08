@@ -282,6 +282,19 @@ class AkibaUtils(
                 turn.sessionId, state.wire(),
                 "manual_chat_turn_${result.stopReason.name.lowercase()}"
             )
+            // The row has to leave "running" when the turn ends, whatever the outcome.
+            // After a failed turn it stayed there, so the page kept a spinner and a
+            // disabled composer for a turn that was already over.
+            runCatching {
+                agentDbClient.updateSession(
+                    turn.sessionId,
+                    status = if (state == org.iotsplab.akiba.llm.agent.runtime.RuntimeState.CLOSED) {
+                        "closed"
+                    } else {
+                        "error"
+                    },
+                )
+            }.onFailure { logger.warn("AkibaUtils: could not park session ${turn.sessionId}: ${it.message}") }
             logger.info("AkibaUtils: manual agent turn completed, stopReason=${result.stopReason}")
         } catch (e: kotlinx.coroutines.CancellationException) {
             // A stop is not a failure: the route already parked the session as closed.
@@ -301,6 +314,7 @@ class AkibaUtils(
                     org.iotsplab.akiba.llm.agent.runtime.RuntimeState.ERROR.wire(),
                     "manual_chat_turn_exception"
                 )
+                runCatching { agentDbClient.updateSession(turn.sessionId, status = "error") }
             }
             throw e
         } finally {
