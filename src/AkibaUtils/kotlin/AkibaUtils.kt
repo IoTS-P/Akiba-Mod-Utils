@@ -213,7 +213,10 @@ class AkibaUtils(
                 // root-level file): split it into folder + name for openProgram.
                 val folder = programPath.substringBeforeLast('/', "").ifEmpty { "/" }
                 val progName = programPath.substringAfterLast('/')
-                program = WorkspaceManager.project.openProgram(folder, progName, false)
+                // Opened from the DomainFile, not through GhidraProject: that keeps the
+                // program outside GhidraProject's permanent "Batch Processing" transaction,
+                // which is what makes each script's edits individually undoable.
+                program = WorkspaceManager.openProgramDirect(folder, progName)
             } catch (e: Exception) {
                 logger.error("AkibaUtils: failed to open program '{}': {}", programPath, e.message, e)
             }
@@ -466,6 +469,8 @@ class AkibaUtils(
         // discards it, and the next turn would analyse the original bytes again.
         runCatching { WorkspaceManager.saveProgram(program) }
             .onFailure { logger.warn("AkibaUtils: could not save the program before release: ${it.message}") }
+        runCatching { WorkspaceManager.releaseProgramDirect(program) }
+            .onFailure { logger.warn("AkibaUtils: could not release the program: ${it.message}") }
         runCatching {
             if (WorkspaceManager.isProjectInitialized) {
                 WorkspaceManager.releaseActiveProject()
