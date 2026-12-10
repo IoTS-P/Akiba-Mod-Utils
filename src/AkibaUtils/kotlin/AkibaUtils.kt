@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import org.apache.logging.log4j.Level
 import org.iotsplab.akiba.data.database.AgentDatabaseClient
 import org.iotsplab.akiba.llm.agent.module.AgentModule
+import org.iotsplab.akiba.llm.agent.profile.AgentProfile
 import ghidra.program.model.listing.Program
 import org.iotsplab.akiba.utils.WithBundledSkills
 import org.iotsplab.akiba.utils.WithScriptFile
@@ -184,6 +185,9 @@ class AkibaUtils(
 
         ensureProjectOpen()
         val agentDbClient = AgentDatabaseClient(dbClient)
+        // What this turn may use. Read once here, so a change in the settings panel applies to
+        // the next turn rather than swapping tools under a running one.
+        agentProfile = readProfile(agentDbClient, turn.sessionId)
         // A resident worker has no model of its own: the turn says where to send the
         // messages and with which key, so switching model or provider takes effect on the
         // next message. The config file is only a fallback for the one-shot worker.
@@ -213,10 +217,7 @@ class AkibaUtils(
                 // root-level file): split it into folder + name for openProgram.
                 val folder = programPath.substringBeforeLast('/', "").ifEmpty { "/" }
                 val progName = programPath.substringAfterLast('/')
-                // Opened from the DomainFile, not through GhidraProject: that keeps the
-                // program outside GhidraProject's permanent "Batch Processing" transaction,
-                // which is what makes each script's edits individually undoable.
-                program = WorkspaceManager.openProgramDirect(folder, progName)
+                program = WorkspaceManager.project.openProgram(folder, progName, false)
             } catch (e: Exception) {
                 logger.error("AkibaUtils: failed to open program '{}': {}", programPath, e.message, e)
             }
@@ -469,8 +470,6 @@ class AkibaUtils(
         // discards it, and the next turn would analyse the original bytes again.
         runCatching { WorkspaceManager.saveProgram(program) }
             .onFailure { logger.warn("AkibaUtils: could not save the program before release: ${it.message}") }
-        runCatching { WorkspaceManager.releaseProgramDirect(program) }
-            .onFailure { logger.warn("AkibaUtils: could not release the program: ${it.message}") }
         runCatching {
             if (WorkspaceManager.isProjectInitialized) {
                 WorkspaceManager.releaseActiveProject()
@@ -638,4 +637,24 @@ class AkibaUtils(
             "ask_user_choice",
         )
     }
+}
+
+private val profileLogger = org.apache.logging.log4j.LogManager.getLogger("AkibaUtils")
+
+/**
+ * The profile this turn runs on.
+ *
+ * Without one, or when the one it names has been deleted, the turn runs on the built-in
+ * default. That is said in the log rather than done silently: a conversation that suddenly
+ * has fewer tools is something worth noticing.
+ */
+private fun readProfile(client: AgentDatabaseClient, sessionId: String): AgentProfile {
+    val profileId = runCatching { client.getSession(sessionId).profileId }.getOrNull()
+        ?: return AgentProfile.BUILT_IN
+    val asset = runCatching { client.getAsset(profileId) }.getOrNull()
+    if (asset == null) {
+        profileLogger.warn("AkibaUtils: profile {} is gone; this turn uses the built-in default", profileId)
+        return AgentProfile.BUILT_IN
+    }
+    return AgentProfile.fromMeta(asset.assetId, asset.name, asset.meta)
 }
