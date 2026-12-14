@@ -262,7 +262,7 @@ class AkibaUtils(
             memory(persistentChatMemory(agentDbClient, turn.sessionId))
             enrichSystemPrompt(true)
             auditToolCalls(true)
-            maxIterations(20)
+            maxIterations(50)
         }
 
         // ---- Publish the AkibaAgent on `this` so tools that read
