@@ -188,6 +188,9 @@ class AkibaUtils(
         // What this turn may use. Read once here, so a change in the settings panel applies to
         // the next turn rather than swapping tools under a running one.
         agentProfile = readProfile(agentDbClient, turn.sessionId)
+        // A profile may bring its own lifecycle hooks; they are advice around the loop, not a
+        // second loop, and a script that fails to compile leaves the default harness in place.
+        applyProfileHarness(agentProfile)
         // A resident worker has no model of its own: the turn says where to send the
         // messages and with which key, so switching model or provider takes effect on the
         // next message. The config file is only a fallback for the one-shot worker.
