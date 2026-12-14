@@ -656,5 +656,5 @@ private fun readProfile(client: AgentDatabaseClient, sessionId: String): AgentPr
         profileLogger.warn("AkibaUtils: profile {} is gone; this turn uses the built-in default", profileId)
         return AgentProfile.BUILT_IN
     }
-    return AgentProfile.fromMeta(asset.assetId, asset.name, asset.meta)
+    return AgentProfile.fromMeta(asset.assetId, asset.name, asset.meta, asset.body)
 }
