@@ -1,7 +1,7 @@
 {
   "id": "plan-dsl",
   "name": "Plan DSL (batch tasks)",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Batch work through the Plan DSL (.kts) with the run_plan tool: create a Ghidra project, import binaries as programs, run a module over many programs, read results. Long runs go in the background and are checked with background_tasks.",
   "entry": "instructions.md",
   "tags": ["plan", "dsl", "batch", "import", "module", "ghidra-project"],

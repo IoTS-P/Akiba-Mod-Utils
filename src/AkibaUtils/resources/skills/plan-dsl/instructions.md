@@ -69,15 +69,20 @@ While a background run (plan or any other tool) is going, check on it with the
 `background_tasks` tool:
 
 ```
-background_tasks { }                        # every task: id, tool, status, elapsed, args
-background_tasks { "taskId": "ab12cd34" }   # that task's status, elapsed and output so far
-background_tasks { "taskId": "ab12cd34", "tailChars": 8000 }
+background_tasks { }                        # every task: id, tool, status, elapsed, args, output file
+background_tasks { "taskId": "ab12cd34" }   # that task's status, elapsed, output file and preview
 ```
 
-`run_plan` streams its console output while it runs, so the output shown grows as the plan
-prints. Output is kept up to 1 MiB per task (older characters beyond that are dropped);
-finished tasks stay readable for 10 minutes. Other tools report their output only when they
+`run_plan` streams its console output while it runs, so the preview grows as the plan prints.
+The preview is capped at **10 lines or 1024 bytes, whichever is shorter**; the full output is
+in the task's `output_file` (shown in the result, workspace-relative — read it with `read_file`).
+Finished tasks stay readable for 10 minutes. Other tools report their output only when they
 finish — for those, while running you see status and elapsed only.
+
+Every tool call's output is saved to `tool-outputs/<tool>-<timestamp>-<id>.log` in this
+conversation's workspace (or to `outputFile` when you pass that parameter); the result's
+`output_file:` line names the file. Only the newest 50 output files are kept — older ones are
+deleted automatically, so read what you need or copy what matters elsewhere.
 
 ## Verbs
 
