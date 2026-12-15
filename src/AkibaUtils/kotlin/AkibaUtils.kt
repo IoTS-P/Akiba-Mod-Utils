@@ -4,6 +4,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import org.apache.logging.log4j.Level
 import org.iotsplab.akiba.data.database.AgentDatabaseClient
+import org.iotsplab.akiba.llm.agent.mailbox.AgentMailboxService
 import org.iotsplab.akiba.llm.agent.module.AgentModule
 import org.iotsplab.akiba.llm.agent.profile.AgentProfile
 import ghidra.program.model.listing.Program
@@ -263,6 +264,11 @@ class AkibaUtils(
             enrichSystemPrompt(true)
             auditToolCalls(true)
             maxIterations(50)
+            // The database client is what sends a background task's completion mail, and the
+            // mailbox service is what lets the next iteration read it: without both, a
+            // background tool finishes into the void (and tool calls are not audited either).
+            agentDbClient(agentDbClient)
+            mailboxService(AgentMailboxService(agentDbClient))
         }
 
         // ---- Publish the AkibaAgent on `this` so tools that read
@@ -638,6 +644,9 @@ class AkibaUtils(
             "search_skill", "read_skill",
             "list_sub_agents", "get_agent_status", "await_multiple_children",
             "ask_user_choice",
+            // Batch work that does not touch the open program: a plan opens its own projects,
+            // and a background task's status is readable without one.
+            "run_plan", "background_tasks",
         )
     }
 }

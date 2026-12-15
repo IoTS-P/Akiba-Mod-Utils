@@ -1,12 +1,12 @@
 {
   "id": "plan-dsl",
   "name": "Plan DSL (batch tasks)",
-  "version": "1.0.0",
-  "description": "Batch work through the Plan DSL (.kts): create a Ghidra project, import binaries as programs, run a module over many programs, read results. For work over many binaries — not for one program.",
+  "version": "1.1.0",
+  "description": "Batch work through the Plan DSL (.kts) with the run_plan tool: create a Ghidra project, import binaries as programs, run a module over many programs, read results. Long runs go in the background and are checked with background_tasks.",
   "entry": "instructions.md",
   "tags": ["plan", "dsl", "batch", "import", "module", "ghidra-project"],
   "triggers": ["plan", "dsl", "batch", "import all", "create project", "run over all", "kts", "plan.kts"],
-  "requiredTools": ["run_shell", "read_workspace_file", "write_workspace_file"],
+  "requiredTools": ["run_plan", "background_tasks", "read_workspace_file", "write_workspace_file"],
   "files": [
     {"path": "instructions.md", "description": "Plan DSL reference: how to run a plan, verbs, outcomes, failure semantics, examples"}
   ]

@@ -27,26 +27,57 @@ Every verb returns an `Outcome<T>`:
 | `outcome.onFailure { e -> … }` | observe a failure, pass the outcome through |
 | `outcome.recover { … }` | supply a value for a failure |
 
-## Running a plan from a shell
+## Running a plan — always with the `run_plan` tool
 
-```shell
-cd /home/akiba/akiba_framework        # `ghidra_projects` is resolved from the working directory
-bin/akiba -c <config>@/main --db-password "$(cat ~/.akiba/db_password)" -p /path/to/plan.kts
+**Preferred way: call the `run_plan` tool. Do not try to launch the CLI through `run_shell`
+and do not reimplement its verbs.** The tool runs the plan in its own JVM, so it never
+disturbs the program this conversation has open.
+
+```
+run_plan { "code": "<the whole .kts script>" }
+run_plan { "path": "plans/trim.kts" }
 ```
 
-- `-c`: the main configuration (daemon identity + `usingInstance` + `sqlSource` + `withGhidraProject`).
-  The agent worker process was started with such a config; read its path from the parent
-  process's command line:
-  `CFG=$(tr '\0' '\n' < /proc/$PPID/cmdline | sed -n '/^-c$/{n;p;}')`
-  then pass `-c "$CFG"`. If that is empty, ask the user which config file to use — never invent
-  credentials.
-- `--db-password "$(cat ~/.akiba/db_password)"`: the Postgres password for the project index.
-  Without it project verbs still work but `programs()` / `runAll()` fail with "the project index
-  is not available".
-- A journal `run.jsonl` is written **beside the script**: one line per verb with `kind`, `ms`,
-  `status`, `value`/`error`, `args`.
-- Long plans: run the shell command in the background (`background: true` on the shell tool);
-  the result comes back when it finishes.
+- Pass `code` (full script source) **or** `path` (a `.kts` already in the workspace), not both.
+- `code` is saved to the conversation workspace under the fixed directory **`plans/`**
+  (e.g. `plans/plan-20261215-161230.kts`) before it runs; the tool result starts with
+  `Plan saved to workspace file: plans/<name>.kts` — quote that path when telling the user
+  where the plan is, and use it as `path` to re-run or edit the same plan.
+- The result carries the exit code and the plan's console output. The journal `run.jsonl` is
+  written beside the script (`plans/run.jsonl`): one line per verb with `kind`, `ms`, `status`,
+  `value`/`error`, `args`.
+
+### Long-running plans: use background execution
+
+**When the plan is expected to take a long time** — importing many files, running a module
+over thousands of programs, anything beyond a minute — **run it in the background**:
+
+```
+run_plan { "code": "...", "background": true }
+run_plan { "path": "plans/import-all.kts", "background": true }
+```
+
+The call then returns immediately with a task id and the line "Started 'run_plan' in the
+background (task …)". The plan keeps running when this turn ends; when it finishes its result
+arrives as a message in this conversation (a running agent reads it on its next iteration, a
+parked one is woken). Do not wait for it, do not call `run_plan` again with the same script,
+and do not poll in a tight loop.
+
+### Watching a background run — `background_tasks`
+
+While a background run (plan or any other tool) is going, check on it with the
+`background_tasks` tool:
+
+```
+background_tasks { }                        # every task: id, tool, status, elapsed, args
+background_tasks { "taskId": "ab12cd34" }   # that task's status, elapsed and output so far
+background_tasks { "taskId": "ab12cd34", "tailChars": 8000 }
+```
+
+`run_plan` streams its console output while it runs, so the output shown grows as the plan
+prints. Output is kept up to 1 MiB per task (older characters beyond that are dropped);
+finished tasks stay readable for 10 minutes. Other tools report their output only when they
+finish — for those, while running you see status and elapsed only.
 
 ## Verbs
 
