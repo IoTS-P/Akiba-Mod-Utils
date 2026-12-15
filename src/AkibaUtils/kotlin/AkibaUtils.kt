@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import org.apache.logging.log4j.Level
 import org.iotsplab.akiba.data.database.AgentDatabaseClient
 import org.iotsplab.akiba.llm.agent.mailbox.AgentMailboxService
+import org.iotsplab.akiba.llm.tool.coordination.AgentMailboxTools
 import org.iotsplab.akiba.llm.agent.module.AgentModule
 import org.iotsplab.akiba.llm.agent.profile.AgentProfile
 import ghidra.program.model.listing.Program
@@ -252,7 +253,15 @@ class AkibaUtils(
             )
         }
 
-        val allTools = BuiltInTools.all(this, agentDbClient, turn.username).filter { it.name != "run_shell" }
+        // The wake board tells the agent to reply/ack with these tools; without them a
+        // mailbox note (e.g. a finished background tool) can never be cleared and the board
+        // repeats it every iteration.
+        val mailboxService = AgentMailboxService(agentDbClient)
+        val mailboxTools = AgentMailboxTools(mailboxService, turn.sessionId).filter {
+            it.name in WAKE_BOARD_TOOLS
+        }
+        val allTools = (BuiltInTools.all(this, agentDbClient, turn.username) + mailboxTools)
+            .filter { it.name != "run_shell" }
         val toolList = if (program == null) allTools.filter { it.name in PROGRAM_FREE_TOOLS } else allTools
 
         val agent = akibaAgent {
@@ -268,7 +277,7 @@ class AkibaUtils(
             // mailbox service is what lets the next iteration read it: without both, a
             // background tool finishes into the void (and tool calls are not audited either).
             agentDbClient(agentDbClient)
-            mailboxService(AgentMailboxService(agentDbClient))
+            mailboxService(mailboxService)
         }
 
         // ---- Publish the AkibaAgent on `this` so tools that read
@@ -647,6 +656,12 @@ class AkibaUtils(
             // Batch work that does not touch the open program: a plan opens its own projects,
             // and a background task's status is readable without one.
             "run_plan", "background_tasks",
+            // Wake-board actions are about the conversation, not the program.
+            "send_agent_message", "read_agent_messages", "ack_agent_message", "close_conversation",
+        )
+
+        private val WAKE_BOARD_TOOLS: Set<String> = setOf(
+            "send_agent_message", "read_agent_messages", "ack_agent_message", "close_conversation",
         )
     }
 }

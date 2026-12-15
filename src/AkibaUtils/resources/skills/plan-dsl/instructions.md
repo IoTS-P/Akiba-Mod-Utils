@@ -84,10 +84,13 @@ conversation's workspace (or to `outputFile` when you pass that parameter); the 
 `output_file:` line names the file. Only the newest 50 output files are kept — older ones are
 deleted automatically, so read what you need or copy what matters elsewhere.
 
-Long outputs: an observation shows at most 8000 characters. Longer outputs show only the
-first 2000 and the last 6000 characters, with a `⚠️ TRUNCATED for context` marker; the middle
-is still in the output file. The file itself holds at most the first 300 KiB and the last
-700 KiB of a larger output (the middle is dropped and a marker says so).
+Long outputs: an ordinary tool observation shows at most 8000 characters. Longer outputs show
+only the first 2000 and the last 6000 characters, with a `⚠️ TRUNCATED for context` marker; the
+middle is still in the output file. The file itself holds at most the first 300 KiB and the last
+700 KiB of a larger output (the middle is dropped and a marker says so). Reference reads
+(`read_skill` 20k, `read_workspace_file` 32k) get a larger view, so a skill document arrives
+whole in one call. A background `run_plan` starts writing its output file immediately, so the
+file can be read (or previewed with `background_tasks`) while the plan is still running.
 
 ## Verbs
 
@@ -194,5 +197,6 @@ val failed = runs.filterValues { it.statusName != "SUCCESS" }
 println("ok ${runs.size - failed.size}/${runs.size}, failed ${failed.size}")
 ```
 
-More scripts live in `examples/`: `plan-trim.kts` (small), `plan-blackbox-import-trim.kts`
-(import + module over a whole corpus), `plan-blackbox-trim.kts` (resume the module pass only).
+A complete, read-only batch example ships inside this skill: read `examples/readonly-probe.kts`
+with `read_skill` (selects the first 1000 programs of a project, runs `ReadOnlyProbe` in
+batches of 100 and prints a progress line per batch).
