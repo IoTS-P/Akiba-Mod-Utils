@@ -42,7 +42,7 @@ import java.time.Duration
  * there is no hand-rolled `seedPresetScripts()` walk. Domain-specific scripts live
  * in the module that owns the workflow; see [WithScriptFile] for the format.
  */
-@WithBundledSkills(["skills/binary-vuln-audit/", "skills/long-function-analysis/"])
+@WithBundledSkills(["skills/binary-vuln-audit/", "skills/long-function-analysis/", "skills/plan-dsl/"])
 @WithScriptFile(
     [
         "script_library/binary_info.kts",
@@ -157,7 +157,7 @@ class AkibaUtils(
             logger.warn("AkibaUtils: cannot locate module JAR, skipping bundled skill installation")
             return
         }
-        for (prefix in listOf("skills/binary-vuln-audit/")) {
+        for (prefix in listOf("skills/binary-vuln-audit/", "skills/plan-dsl/")) {
             installBundledSkill(modulePath, prefix, username)
         }
     }
