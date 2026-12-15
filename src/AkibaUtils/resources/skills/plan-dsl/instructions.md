@@ -84,6 +84,11 @@ conversation's workspace (or to `outputFile` when you pass that parameter); the 
 `output_file:` line names the file. Only the newest 50 output files are kept — older ones are
 deleted automatically, so read what you need or copy what matters elsewhere.
 
+Long outputs: an observation shows at most 8000 characters. Longer outputs show only the
+first 2000 and the last 6000 characters, with a `⚠️ TRUNCATED for context` marker; the middle
+is still in the output file. The file itself holds at most the first 300 KiB and the last
+700 KiB of a larger output (the middle is dropped and a marker says so).
+
 ## Verbs
 
 ### Projects
