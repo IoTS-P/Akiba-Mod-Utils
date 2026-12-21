@@ -44,7 +44,7 @@ import java.time.Duration
  * there is no hand-rolled `seedPresetScripts()` walk. Domain-specific scripts live
  * in the module that owns the workflow; see [WithScriptFile] for the format.
  */
-@WithBundledSkills(["skills/binary-vuln-audit/", "skills/long-function-analysis/", "skills/plan-dsl/"])
+@WithBundledSkills(["skills/binary-vuln-audit/", "skills/long-function-analysis/", "skills/plan-dsl/", "skills/module-dev/"])
 @WithScriptFile(
     [
         "script_library/binary_info.kts",
@@ -159,7 +159,7 @@ class AkibaUtils(
             logger.warn("AkibaUtils: cannot locate module JAR, skipping bundled skill installation")
             return
         }
-        for (prefix in listOf("skills/binary-vuln-audit/", "skills/plan-dsl/")) {
+        for (prefix in listOf("skills/binary-vuln-audit/", "skills/plan-dsl/", "skills/module-dev/")) {
             installBundledSkill(modulePath, prefix, username)
         }
     }
@@ -647,7 +647,7 @@ class AkibaUtils(
         private val PROGRAM_FREE_TOOLS: Set<String> = setOf(
             "read_workspace_file", "write_workspace_file", "list_workspace_dir",
             "create_workspace_dir", "move_workspace_file", "delete_workspace_file",
-            "grep_workspace",
+            "grep_workspace", "link_framework_sources",
             "query_session_history", "read_history_tool_call", "search_history_tool_calls",
             "query_memories",
             "search_skill", "read_skill",
@@ -656,6 +656,7 @@ class AkibaUtils(
             // Batch work that does not touch the open program: a plan opens its own projects,
             // and a background task's status is readable without one.
             "run_plan", "background_tasks",
+            "compile_module", "export_module_sources",
             // Wake-board actions are about the conversation, not the program.
             "send_agent_message", "read_agent_messages", "ack_agent_message", "close_conversation",
         )

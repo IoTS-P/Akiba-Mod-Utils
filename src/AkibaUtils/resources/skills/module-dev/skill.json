@@ -1,0 +1,48 @@
+{
+  "id": "module-dev",
+  "name": "Akiba Module Development",
+  "version": "1.0.0",
+  "description": "Develop reusable Akiba modules (AkibaModule subclasses): lifecycle, config classes, result tables, annotations, cross-module calls, compile_module/run_module workflow, Plan DSL use, and reading module APIs from jar sources.",
+  "entry": "instructions.md",
+  "tags": [
+    "module",
+    "akibamodule",
+    "development",
+    "compile_module",
+    "run_module",
+    "gradle",
+    "plan-dsl"
+  ],
+  "triggers": [
+    "AkibaModule",
+    "compile_module",
+    "module development",
+    "new module",
+    "custom module",
+    "module jar",
+    "cross-module",
+    "WithTableColumn",
+    "WithConfigClass"
+  ],
+  "requiredTools": [
+    "compile_module",
+    "run_module",
+    "export_module_sources",
+    "list_modules",
+    "link_framework_sources",
+    "read_workspace_file",
+    "write_workspace_file",
+    "search_skill",
+    "read_skill"
+  ],
+  "files": [
+    {
+      "path": "instructions.md",
+      "description": "Module development guide: module vs script, lifecycle, annotations, results, cross-module calls, workflow, jar sources"
+    },
+    {
+      "path": "examples/result-module.kt",
+      "description": "Complete result-table module skeleton with config class"
+    }
+  ]
+}

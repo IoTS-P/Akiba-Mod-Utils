@@ -158,8 +158,12 @@ println("trimmed ${runs.size - failed.size}/${runs.size}, failed ${failed.size}"
 failed.entries.take(10).forEach { (id, run) -> println("  $id: ${run.result}") }
 ```
 
-- `ModuleSpec(className, timeoutSeconds = null, config = null, writable = false)`;
+- `ModuleSpec(className, timeoutSeconds = null, config = null, writable = false, jarPath = null)`;
   `config` is a plain map, turned into the module's declared config class.
+  For a jar built in the workspace by `compile_module`, pass
+  `.jar("modules/build/amod-MyModule-1.0.jar")` (or named `jarPath`); relative paths
+  resolve against the conversation workspace, and the jar does not need to be loaded
+  into the module library first.
 - A failing program does **not** stop the batch: a program that cannot be opened or whose module
   throws/times out gets a `ModuleRun` whose `statusName` is not `SUCCESS` and whose `result` has
   `error`; the stack trace goes to the log.
