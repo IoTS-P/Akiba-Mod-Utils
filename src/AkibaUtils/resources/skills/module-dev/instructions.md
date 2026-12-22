@@ -14,6 +14,7 @@ Modules and scripts solve different problems and cannot replace each other.
 
 ## Before writing code
 
+0. Check `script_library` first: standard operations (disassembly, decompilation, xrefs, strings, dangerous-call search, comments, signatures, data types, memory reads) already exist as scripts. Run them with `script_library action="run"`; to target another program in the same project (such as an imported firmware component), pass `programPath` instead of writing a module. Only build a module for genuinely new reusable logic, batch/pipeline behaviour, or result tables a script cannot provide.
 1. `search_skill {"query": "module-dev"}` / `read_skill {"skillId": "module-dev"}` (this document).
 2. Inspect existing module APIs: `list_modules` returns `className` and `jarFile`. Call `export_module_sources` to copy embedded module sources into the workspace, then read them with `read_workspace_file`/`grep_workspace` (see "Inspecting module APIs" below). For framework APIs (`AkibaModule`, `AkibaScript`, annotations, loaders), call `link_framework_sources` once and read the read-only `framework-src/` link with workspace tools.
 3. Write the source in the workspace (recommended `modules/<ClassName>.kt` with `write_workspace_file`), or pass source text to `compile_module`.
@@ -57,6 +58,7 @@ Rules for the constructor:
 - Override `startProcess()` (`suspend`, returns `Unit`); this is the entry point.
 - Keep the standard primary-constructor parameters `id`, `program`, `consoleLogLevel`, `fileLogLevel`, `tableName` and forward them to `AkibaModule(...)`. `callModule` constructs the module by matching constructor parameter names; the framework supplies `id`, `program`, `consoleLogLevel`, `fileLogLevel`, `tableName`, `configPath`, `runtimeReport`, `skipDbWrite`, `dbClient`. Do not add required constructor parameters that the framework cannot supply.
 - `program` is nullable; check it or use `program!!`/`requireNotNull`. `id` is the binary id (may be `-1` for an unimported binary).
+- A module that only works on one architecture can declare `@RequiresLanguage("ARM:.*:Cortex")` (full regex matched against the Ghidra language id). The framework checks the opened program before `startProcess` on every run path and refuses a mismatch with a clear error.
 - Use `logger.info/warn/error` for diagnostics. `println` is not captured reliably.
 - `@DoNotCreateTable` means **no result table**. Do not override `result()` to return a non-null map for such a module: the framework validates results and rejects it with `ModuleContractViolation`. A no-table module normally returns `null` from `result()` and communicates through logs, hooks, or work it performs on the program/workspace.
 - Clean up external resources in `close()`/hooks; avoid `exitProcess`.
@@ -167,7 +169,8 @@ class CountFunctions(
 - `@WithTableColumn("name", "TYPE")` — repeatable class annotation; declares result-table columns; required for every `result()` key.
 - `@DoNotCreateTable` — no result table; never return a non-null result map.
 - `@WithView` — optional DB view created for table results.
-- `@TaskInterface` — callable via `callTaskAPI` from a parent that invoked the module via `callModule`.
+- `@TaskInterface` — callable via `callTaskAPI` only from a parent that invoked the provider module via `callModule`, or in a pipeline where that provider ran earlier. Standalone `run_module` and Plan runs do not register provider task interfaces; do not rely on `ProgramServer`-style cross-module providers there — call the API directly or build your own index.
+- `@RequiresLanguage` — class annotation (full regex against the Ghidra language id); checked before `startProcess` on every run path.
 - `@RequireProperty`, `@NoNeedToClose`, `@PureDependency`, `@FailOnCancelled`, `@IgnoreRuntimeTimeout` — pipeline/timeout annotations.
 
 `@DoNotCreateTable` and `@WithTableColumn` are on `AkibaModule` subclasses; do not put them on `AkibaScript` helpers that use `appendLine` instead of the module lifecycle.

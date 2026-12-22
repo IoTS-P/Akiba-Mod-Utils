@@ -17,7 +17,7 @@ Focus on memory-safety and exploitable input-handling issues:
 
 For each non-trivial function, complete this loop before moving to unrelated functions:
 
-Tool invocation rule: `disassemble_function`, `decompile_function`, `set_get_comment`, `get_xrefs`, `search_strings`, and `find_dangerous_calls` are scripts, not standalone tools. Always invoke them through the `script_library` tool with `action="run"`, `scriptName="..."`, and a nested `parameters` object.
+Tool invocation rule: `disassemble_function`, `decompile_function`, `set_get_comment`, `get_xrefs`, `search_strings`, and `find_dangerous_calls` are scripts, not standalone tools. Always invoke them through the `script_library` tool with `action="run"`, `scriptName="..."`, and a nested `parameters` object. If the target is another program in the same project (for example an imported firmware component such as `2-httpd`), pass `programPath` to `script_library`; do NOT compile a custom module to run a standard script on a sibling program. `programPath` only resolves programs in the conversation's project — if the target components were imported into another project, work from a conversation bound to that project (or import them into this project).
 
 1. Read ground-truth disassembly with existing comments included:
    - `script_library` → `disassemble_function` with `parameters={"target":"<function-or-address>","showBytes":true,"showComments":true}`.

@@ -184,6 +184,7 @@ class AkibaUtils(
         // confirmation modal never appears for absolute paths and the
         // user has no way to approve them.
         agentSessionId = turn.sessionId
+        agentBinaryId = turn.binaryId?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
 
         ensureProjectOpen()
         val agentDbClient = AgentDatabaseClient(dbClient)
@@ -270,7 +271,6 @@ class AkibaUtils(
             system(noteFor(turn.systemPrompt, lease, programNotice))
             session(turn.sessionId)
             memory(persistentChatMemory(agentDbClient, turn.sessionId))
-            enrichSystemPrompt(true)
             auditToolCalls(true)
             maxIterations(50)
             // The database client is what sends a background task's completion mail, and the
@@ -477,7 +477,8 @@ class AkibaUtils(
         if (name.contains(':')) return   // a session-only key, not a real project
         runCatching {
             WorkspaceManager.openOrCreateInteractiveProject(
-                name, false, java.nio.file.Path.of("ghidra_projects").toAbsolutePath().normalize())
+                name, false,
+                java.nio.file.Path.of(ConfigManager.projectConf.projectRoot).toAbsolutePath().normalize())
             logger.info("AkibaUtils: reopened project '$name' for this turn")
         }.onFailure { logger.error("AkibaUtils: could not reopen project '$name': ${it.message}") }
     }
@@ -559,6 +560,7 @@ class AkibaUtils(
             systemPrompt = node.path("systemPrompt").asText(""),
             username = node.path("username").asText("akiba"),
             programName = node.path("programName").takeIf { !it.isNull }?.asText(),
+            binaryId = node.path("binaryId").takeIf { !it.isNull && !it.isMissingNode }?.asLong(),
             llm = node.path("llm").takeIf { !it.isNull && !it.isMissingNode }?.let { wire ->
                 LlmWire(
                     provider = wire.path("provider").asText(),
@@ -612,6 +614,7 @@ class AkibaUtils(
         val systemPrompt: String,
         val username: String = "akiba",
         val programName: String? = null,
+        val binaryId: Long? = null,
         val turnId: String = "",
         val llm: LlmWire? = null,
     )
@@ -650,6 +653,7 @@ class AkibaUtils(
             "grep_workspace", "link_framework_sources",
             "query_session_history", "read_history_tool_call", "search_history_tool_calls",
             "query_memories",
+            "web_search",
             "search_skill", "read_skill",
             "list_sub_agents", "get_agent_status", "await_multiple_children",
             "ask_user_choice",

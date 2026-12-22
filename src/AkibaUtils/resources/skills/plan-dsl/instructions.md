@@ -8,7 +8,12 @@ worth keeping. A plan runs inside one JVM, opens the project once for the whole 
 survives single-program failures.
 
 Do **not** use a plan for one program you are already looking at — `run_module` / `run_script`
-run on the current program directly.
+run on the current program directly. For another program in the same project (such as an
+imported firmware component), prefer `script_library` or `run_script` with `programPath`
+over launching a plan; write a custom module only when no library script covers the work.
+`programPath` only works inside the conversation's project: if extracted components were
+imported into a different project, use a conversation bound to that project (or import them
+into this project) instead of creating a plan/module just to reach them.
 
 ## What a plan is
 
