@@ -12,6 +12,7 @@ import ghidra.program.model.listing.Program
 import org.iotsplab.akiba.utils.WithBundledSkills
 import org.iotsplab.akiba.utils.WithScriptFile
 import org.iotsplab.akiba.llm.agent.builder.akibaAgent
+import org.iotsplab.akiba.llm.agent.core.DEFAULT_COMPACT_THRESHOLD
 import org.iotsplab.akiba.llm.client.LLMConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ import java.time.Duration
  * there is no hand-rolled `seedPresetScripts()` walk. Domain-specific scripts live
  * in the module that owns the workflow; see [WithScriptFile] for the format.
  */
-@WithBundledSkills(["skills/binary-vuln-audit/", "skills/long-function-analysis/", "skills/plan-dsl/", "skills/module-dev/"])
+@WithBundledSkills(["skills/akiba-environment/", "skills/binary-vuln-audit/", "skills/long-function-analysis/", "skills/plan-dsl/", "skills/module-dev/"])
 @WithScriptFile(
     [
         "script_library/binary_info.kts",
@@ -159,7 +160,7 @@ class AkibaUtils(
             logger.warn("AkibaUtils: cannot locate module JAR, skipping bundled skill installation")
             return
         }
-        for (prefix in listOf("skills/binary-vuln-audit/", "skills/plan-dsl/", "skills/module-dev/")) {
+        for (prefix in listOf("skills/akiba-environment/", "skills/binary-vuln-audit/", "skills/plan-dsl/", "skills/module-dev/")) {
             installBundledSkill(modulePath, prefix, username)
         }
     }
@@ -261,8 +262,7 @@ class AkibaUtils(
         val mailboxTools = AgentMailboxTools(mailboxService, turn.sessionId).filter {
             it.name in WAKE_BOARD_TOOLS
         }
-        val allTools = (BuiltInTools.all(this, agentDbClient, turn.username) + mailboxTools)
-            .filter { it.name != "run_shell" }
+        val allTools = BuiltInTools.all(this, agentDbClient, turn.username) + mailboxTools
         val toolList = if (program == null) allTools.filter { it.name in PROGRAM_FREE_TOOLS } else allTools
 
         val agent = akibaAgent {
@@ -272,7 +272,8 @@ class AkibaUtils(
             session(turn.sessionId)
             memory(persistentChatMemory(agentDbClient, turn.sessionId))
             auditToolCalls(true)
-            maxIterations(50)
+            maxIterations(agentProfile.maxIterations ?: 50)
+            compactThreshold(agentProfile.compactThreshold ?: DEFAULT_COMPACT_THRESHOLD)
             // The database client is what sends a background task's completion mail, and the
             // mailbox service is what lets the next iteration read it: without both, a
             // background tool finishes into the void (and tool calls are not audited either).

@@ -34,8 +34,8 @@ Every verb returns an `Outcome<T>`:
 
 ## Running a plan — always with the `run_plan` tool
 
-**Preferred way: call the `run_plan` tool. Do not try to launch the CLI through `run_shell`
-and do not reimplement its verbs.** The tool runs the plan in its own JVM, so it never
+**Preferred way: call the `run_plan` tool. Do not try to launch the CLI through a custom
+script and do not reimplement its verbs.** The tool runs the plan in its own JVM, so it never
 disturbs the program this conversation has open.
 
 ```
@@ -44,10 +44,24 @@ run_plan { "path": "plans/trim.kts" }
 ```
 
 - Pass `code` (full script source) **or** `path` (a `.kts` already in the workspace), not both.
+- A background plan (`background: true`) also releases the conversation's open Ghidra project so
+  it can run immediately; program tools are unavailable until it finishes and the next turn
+  starts. After starting a long background plan, end the turn and wait for its completion
+  message instead of polling `background_tasks` in a tight loop.
+- The plan runner's JVM cwd is the framework home, not the workspace. The conversation
+  workspace path is in `System.getenv("AKIBA_PLAN_WORKSPACE_ROOT")`; its `program-workspace`
+  entry points at the selected program's shared workspace. Use absolute `File` paths or
+  `Path.of(System.getenv("AKIBA_PLAN_WORKSPACE_ROOT"), "program-workspace/...")` instead of
+  relative paths.
 - `code` is saved to the conversation workspace under the fixed directory **`plans/`**
   (e.g. `plans/plan-20261215-161230.kts`) before it runs; the tool result starts with
   `Plan saved to workspace file: plans/<name>.kts` — quote that path when telling the user
   where the plan is, and use it as `path` to re-run or edit the same plan.
+- **When a plan fails, fix the existing file instead of pasting the script again.** Passing
+  `code` always creates a new timestamped file. Read/edit the saved `plans/<name>.kts` with
+  `read_workspace_file` / `write_workspace_file` (targeted `oldString`/`newString` for small
+  fixes), then call `run_plan { "path": "plans/<name>.kts" }`. Before writing a new plan,
+  list `plans/` and reuse the existing plan for the same workflow.
 - The result carries the exit code and the plan's console output. The journal `run.jsonl` is
   written beside the script (`plans/run.jsonl`): one line per verb with `kind`, `ms`, `status`,
   `value`/`error`, `args`.
@@ -117,8 +131,11 @@ Passing the `ProjectRef` itself as a target means the project root.
 | `programs(filter = "")` | `Outcome<List<ProgramHandle>>` from the project index |
 | `createPrograms(binaries, target)` | `Outcome<Int>` — programs created now or already present in the target |
 | `importAll(programs, target)` | `Outcome<Int>` — copies existing programs into the target folder |
+| `reimportPrograms(programs, languageId, compilerSpecId, format, baseAddress, syncMetadata = true, baseAddressFor = null)` | `Outcome<Int>` — rebuilds each program in place from its stored binary; keeps program id and workspace, loses annotations |
 
 `ProgramHandle`: `id`, `name`, `arch`, `sizeBytes`, `path`, `project`, `binaryId`.
+`project_entries` has no arch column, so `arch` is currently `null` in `programs()` results;
+use `binaries()` for recorded metadata or `manage_program status` for the loaded program.
 `target` is a `ProjectRef` (root) or an `ImportTarget`.
 
 `createPrograms` behaviour, worth knowing before relying on it:
@@ -131,6 +148,43 @@ Passing the `ProjectRef` itself as a target means the project root.
 - a program whose name is already in the folder is counted, not rebuilt — re-running the script
   resumes a batch instead of restarting it;
 - the project is opened once for the batch and the index is rebuilt once at the end.
+
+`reimportPrograms(programs, ...)` rebuilds programs **in place** from the stored binary
+(`binaries.original_path` copy) under one chosen language/compiler/format/base address:
+
+```kotlin
+// Re-read 100 programs with the same architecture; program ids and workspaces survive.
+val progs = programs("project_dir LIKE '%/elf_test' AND path LIKE 'asus-rt-ax57go/%'").expect()
+reimportPrograms(progs.take(100), languageId = "AARCH64:LE:64:v8A").expect()
+```
+
+- `languageId` / `compilerSpecId` / `format` / `baseAddress` are applied to every selected
+  program; null keeps Ghidra's detection/default for that field.
+- `baseAddressFor = { handle -> ... }` resolves a **per-program** base address and takes
+  precedence over the uniform `baseAddress`. Use it when raw images have different load
+  addresses instead of grouping programs and calling the verb repeatedly:
+
+```kotlin
+val baseByStem = /* Map<String, String>, e.g. derived from paired ELFs */
+reimportPrograms(
+    progs,
+    languageId = "ARM:LE:32:v8",
+    format = "Raw Binary",
+    baseAddressFor = { h -> baseByStem[File(h.name).nameWithoutExtension] },
+).expect()
+```
+
+  `ProgramHandle` does not currently expose a base address; derive it from the target ELF
+  or from data you already computed. Returning null leaves that program on the Ghidra
+  default for that field.
+- Program `id` and workspace are preserved; **annotations/comments/decompiler state are lost**
+  with the old program body. Re-run analysis after re-import if needed.
+- The project is opened once for the batch and its index is rebuilt once at the end; failures
+  are printed with the program path and the rest of the batch continues. The result is the
+  number of programs successfully rebuilt.
+- `syncMetadata = true` (the default) writes the detected `arch` / `format` /
+  `compiler_spec` back to the corresponding `binaries` row; pass `syncMetadata = false`
+  to leave database rows untouched.
 
 ### Binaries
 

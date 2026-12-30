@@ -17,7 +17,7 @@ Modules and scripts solve different problems and cannot replace each other.
 0. Check `script_library` first: standard operations (disassembly, decompilation, xrefs, strings, dangerous-call search, comments, signatures, data types, memory reads) already exist as scripts. Run them with `script_library action="run"`; to target another program in the same project (such as an imported firmware component), pass `programPath` instead of writing a module. Only build a module for genuinely new reusable logic, batch/pipeline behaviour, or result tables a script cannot provide.
 1. `search_skill {"query": "module-dev"}` / `read_skill {"skillId": "module-dev"}` (this document).
 2. Inspect existing module APIs: `list_modules` returns `className` and `jarFile`. Call `export_module_sources` to copy embedded module sources into the workspace, then read them with `read_workspace_file`/`grep_workspace` (see "Inspecting module APIs" below). For framework APIs (`AkibaModule`, `AkibaScript`, annotations, loaders), call `link_framework_sources` once and read the read-only `framework-src/` link with workspace tools.
-3. Write the source in the workspace (recommended `modules/<ClassName>.kt` with `write_workspace_file`), or pass source text to `compile_module`.
+3. Write the source in the workspace (recommended `modules/<ClassName>.kt` with `write_workspace_file`), put a complete module folder at `modules/<Name>/` with `src/` and optional `resources/`, or pass source text to `compile_module`.
 4. Compile with `compile_module` (writes a workspace jar under `modules/build/`, does NOT load it into the module library); run it directly with `run_module {className, jarPath}` or `ModuleSpec(..., jarPath = ...)`; iterate by editing the workspace file and compiling again. The user can right-click a jar in the workspace and choose **Load into module library** when it should be globally available.
 5. If the module is for the repository's official module set, add it to `subprojects/akiba_modules` as described below and build the Gradle module jar on the host.
 
@@ -156,7 +156,7 @@ class CountFunctions(
 - Read-only inspection: `program.functionManager`, `program.listing`, `program.memory`, `program.symbolTable`, `program.referenceManager`, etc. This is the loaded Ghidra `Program` for the target binary.
 - Modifying the program: use a Ghidra transaction (`val tx = prog.startTransaction("my-module")`; call `prog.endTransaction(tx, true)` on success, `false` on failure). Such modules must run writable: `ModuleSpec("...").writable()` in Plan DSL; interactive runs save changed programs. Test mutations on a copied program.
 - Stored binary file: `usingFile: File` is the immutable stored original (`<binariesRoot>/original/<id>.bin`); treat it as **read-only**. `usingFile` requires `id > 0`. Copy into workspace before transforming.
-- Workspace: `workspaceDir: Path` (per program/module), `resolveWorkspacePath(relative)`, `writeWorkspaceFile(rel, text)`, `readWorkspaceFile(rel)`, `listWorkspaceFiles()`. `binary` inside the workspace is a copy/symlink of the binary, safe for read-only helpers.
+- Workspace: `workspaceDir: Path` (per program/module), `programWorkspaceRoot: Path` (the program's shared workspace; `workspaceDir` is a timestamped module subdirectory unless the module is the scope root). `resolveWorkspacePath(relative)`, `writeWorkspaceFile(rel, text)`, `readWorkspaceFile(rel)`, `listWorkspaceFiles()`. `binary` inside the workspace is a copy/symlink of the binary, safe for read-only helpers. JVM cwd is the framework home; use these Paths or `ProcessBuilder(...).directory(...)`, not relative `program-workspace/...` paths.
 - Run another module: `callModule(program = prog, mainClassName = "org.example.Other", configJson = "{\"x\":1}", targetId = id, timeout = 120, skipDbWrite = true)`; inspect `failureSign == SUCCESS`, `runtimeReportView`, `result()`. If a module's `@TaskInterface` method is needed, call it via `callTaskAPI(Other::method)` after `callModule` registers it in the shared `ModuleContext`.
 - Task data sharing within a parent/child chain: `setTaskData(key, value)` / `getTaskData(key)`. `getMetadata()` returns `BinaryMetadata`.
 - Import a generated/unpacked binary at runtime: `importFile(path: Path, arch: Language? = null): Int` returns the new binary id usable as `targetId` for `callModule`; provenance is recorded from the calling module. Duplicate checksums throw `ImportManager.DuplicateChecksumException`.
@@ -194,6 +194,32 @@ For a multi-file module, put its files under one workspace directory and pass `s
 compile_module { "sourceDir": "modules/MyModule-src" }
 ```
 
+For a **complete module folder** with `src/` and `resources/`, pass the module root. All `.kt` files under `src/` are compiled (files directly under the folder are still compiled when there is no `src/`), and every file under `resources/` is packed at the **jar root**, preserving relative paths:
+
+```
+modules/MyModule/
+  src/
+    pkg/MyModule.kt
+  resources/
+    data/table.txt
+    bin/helper.bin
+```
+
+```
+compile_module { "sourceDir": "modules/MyModule" }
+```
+
+Gradle-style resource folders (`src/main/resources/` or `src/<ModuleName>/resources/`) and passing `src/` itself with a sibling `resources/` are also discovered. Resources are binary-safe and keep their relative paths; use `javaClass.classLoader.getResourceAsStream("data/table.txt")` (or `this::class.java.getResourceAsStream("/data/table.txt")`) from module code. Do **not** prefix the lookup with `/resources/` — that directory name is not part of the jar entry. The compile result includes `resourceFiles` (workspace paths) when resources were packed.
+
+### Dependencies on other modules
+
+`compile_module` resolves dependencies **workspace first**, then the shared library:
+
+- Compile classpath: every jar under `<workspace>/modules/build/` (built by `compile_module`) comes before installed module jars under `modules/` (public plus the current user's private jars). There is no explicit dependency parameter — just build the dependency module first so its jar exists in `modules/build`, then compile the current module.
+- Runtime loading: the requested jar is first, then other workspace `modules/build` jars, then installed module jars. `run_module` by class name, `callModule` by class name, and plan `ModuleSpec` all search workspace `modules/build` before the installed library.
+- If the same class exists in both, the workspace-built jar wins.
+- External Maven dependencies are still not bundled by `compile_module`, and it does not generate `META-INF/module-deps`. If the dependency cannot be compiled statically, use `callModule` by class name for runtime composition or build both modules in the Gradle module project with `moduleDeps`.
+
 Then run the workspace jar directly (no library install needed):
 
 ```
@@ -205,21 +231,22 @@ run_module {
 }
 ```
 
-- `compile_module` parameters: exactly one of `sourcePath` (one file), `sourceDir` (directory of `.kt` files), or `source` (inline); optional `className`, `version`, `description`. If `className` is omitted, the first class extending `AkibaModule`/`AgentModule` is detected; pass the fully-qualified name when the package is ambiguous. The result includes workspace-relative `jarPath`, `sourceFiles`, and `sourceEntry`.
+- `compile_module` parameters: exactly one of `sourcePath` (one file), `sourceDir` (directory of `.kt` files, or a complete module root with `src/` and `resources/`), or `source` (inline); optional `className`, `version`, `description`. If `className` is omitted, the first class extending `AkibaModule`/`AgentModule` is detected; pass the fully-qualified name when the package is ambiguous. With a non-empty `resources/` folder, its files are packed at the jar root; the result includes workspace-relative `jarPath`, `sourceFiles`, `sourceEntry`, and `resourceFiles` when applicable.
+- Dependencies on other modules: `compile_module` has no dependency parameter; it resolves `modules/build/*.jar` first, then installed module jars under `modules/` (public + current user's private jars), and puts all of them on the compile classpath. Runtime loading follows the same order (requested jar, other workspace `modules/build` jars, then installed library), including `run_module`/`callModule` by class name and plan `ModuleSpec`. Build the dependency module first if it lives in the workspace.
 - Compilation errors are returned with the workspace file and line; edit the saved file and call `compile_module` again.
 - `run_module` accepts `jarPath` (workspace-relative). With `jarPath`, it loads the class and its `META-INF/module-deps` dependencies from that jar using a fresh class loader, so a rebuilt workspace jar takes effect immediately without installing it. `className` may be omitted when the jar's manifest has `Main-Class`.
 - `run_module` defaults: current program, timeout 180s, `skipDbWrite=false`. Use `skipDbWrite=true` for quick tests with no DB table creation/writes. `run_module` returns JSON with `success`, `failureSign`, `error`, `traceback`, `data`, `result` (serialized result map; large results are written to a file and the path is returned), and `executionTimeMs`.
 - For table modules in tests, `skipDbWrite=true` still validates `result()` against the declared columns. To test persistence, omit `skipDbWrite`, ensure the module is run on a binary id and inspect the table.
-- Compile classpath: framework/Ghidra/Kotlin stdlib plus all installed module jars under `modules/` (public and the current user's private jars). External Gradle/Maven dependencies are not bundled by `compile_module`; unresolved references on a dependency module usually mean its jar is missing from `modules/` — install it first or build with the Gradle module project.
-- Loading into the module library is a user action: right-click the jar in the workspace and choose **Load into module library**. Only then does it appear in `list_modules` and become callable by `run_module` without `jarPath`. Do not copy jars into `modules/` yourself to bypass that choice.
+- Compile classpath: framework/Ghidra/Kotlin stdlib plus all jars under `<workspace>/modules/build/` first, then installed module jars under `modules/` (public and the current user's private jars). External Gradle/Maven dependencies are not bundled by `compile_module`; unresolved references on a dependency module mean its jar is missing from both workspace `modules/build` and the installed library — build/install it first or build with the Gradle module project.
+- Loading into the module library is a user action: right-click the jar in the workspace and choose **Load into module library**. Only then does it appear in `list_modules` and become shared outside this conversation; a workspace `modules/build` jar is already callable from the same conversation by class name or `jarPath`. Do not copy jars into `modules/` yourself to bypass that choice.
 
 ## Cross-module references
 
 There are two levels:
 
-### 1. Runtime call (works for any installed module)
+### 1. Runtime call (works for installed or workspace-built modules)
 
-A module can invoke another installed module without a compile-time import:
+A module can invoke another installed or workspace-built module without a compile-time import:
 
 ```kotlin
 val child = callModule(
@@ -242,7 +269,7 @@ if (child.failureSign != SUCCESS) {
 Official modules are built by Gradle from `subprojects/akiba_modules`:
 
 - Add a `ModuleMetadata(moduleName = "MyModule", mainClassPath = "org.iotsplab.akiba.process.MyModule", authors = listOf(...), version = "1.0", briefDescription = "...")` entry to `localModules` in `subprojects/akiba_modules/build.gradle.kts`.
-- Put the source at `subprojects/akiba_modules/src/MyModule/kotlin/MyModule.kt` (subpackages/resources under that module directory are supported).
+- Put the source at `subprojects/akiba_modules/src/MyModule/kotlin/MyModule.kt`; resources placed under `subprojects/akiba_modules/src/MyModule/resources/` are packaged at the jar root by Gradle.
 - Declare dependencies as module names in the `moduleDeps` map, e.g. `"MyModule" to listOf("IoTGeneralStructures", "ProgramServer")`. This puts their classes on the compile classpath, makes `moduleJar-MyModule` depend on their jars, and writes their main class names to `META-INF/module-deps` so the runtime loader loads them.
 - For external Maven dependencies, add them to the module's configuration in the `dependencies { ... }` block of the same build file (e.g. `(lc["MyModule"]!!)("group:artifact:version")`).
 - Build with `./gradlew :akiba_modules:moduleJar-MyModule`; the jar is `subprojects/akiba_modules/build/libs/amod-MyModule-1.0.jar`. Install it (UI Modules upload or copy to the container's `modules/` directory; private jars go to `modules/<username>/`).
@@ -279,7 +306,7 @@ println("ok ${runs.size - failed.size}/${runs.size}, failed ${failed.size}")
 ```
 
 - Read the `plan-dsl` skill for projects, imports, filters, `background`, and `saveResult`.
-- A `ModuleSpec` class name must be an installed module (Gradle-built or workspace jar with `jarPath`). Scripts cannot be used as `ModuleSpec`.
+- A `ModuleSpec` class name must resolve to a module jar: a workspace `modules/build/` jar by class name, an installed module, or an explicit `.jar("modules/build/...")` path. Scripts cannot be used as `ModuleSpec`.
 - For a workspace build, pass `.jar("modules/build/amod-MyModule-1.0.jar")` or named `jarPath`; the plan resolves relative paths against the conversation workspace. `config` is a plain map, turned into the module's declared config class.
 - `ModuleSpec.writable()` opens each program writable and saves only when changed; omit it for read-only modules.
 
@@ -290,6 +317,6 @@ println("ok ${runs.size - failed.size}/${runs.size}, failed ${failed.size}")
 - `@DoNotCreateTable` + non-null `result()` → runtime contract violation.
 - `result()` key missing from columns, or e.g. `INTEGER` column returning Long/Boolean/String → contract violation.
 - Constructor missing `program: Program?` → module sees `program == null` when run via `run_module`/`callModule`.
-- Calling `run_module` on a class that was never installed → `Module class ... not found`; either pass the workspace `jarPath`, or have the user right-click the jar and load it into the module library (copying into `modules/` manually is the fallback).
-- Trying to reference a sibling module's class by import in `compile_module` fails when that dependency jar is not installed under `modules/`; install it first, use `callModule` by class name for runtime composition, or build both in the Gradle module project with `moduleDeps`.
+- Calling `run_module` on a class that is absent from both workspace `modules/build` and the installed library → `Module class ... not found`; pass the workspace `jarPath`, build it first, or load the jar into the module library.
+- Trying to reference a sibling module's class by import in `compile_module` resolves that jar from workspace `modules/build` first, then from installed modules. Build the sibling workspace module first; if it is not compiled and not installed, use `callModule` by class name for runtime composition or build both in the Gradle module project with `moduleDeps`.
 - Do not modify the stored binary via `usingFile`; copy it into the workspace, or edit the `Program` in a transaction and let the framework save it.

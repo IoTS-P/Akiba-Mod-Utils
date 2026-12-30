@@ -3,31 +3,32 @@ import java.util.jar.JarInputStream
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
-    id("org.jetbrains.dokka") version "2.1.0"
+    id("org.jetbrains.dokka") version "2.3.1"
 }
 
 group = "org.iotsplab.akiba"   // Change this to your own group
-
-dokka {
-    dokkaPublications.html {
-        moduleName.set("Akiba Utils Module")
-        println(layout.projectDirectory)
-        outputDirectory.set(layout.buildDirectory.dir("docs/html"))
-    }
-
-    dokkaSourceSets {
-        main {
-            sourceRoots.from(layout.projectDirectory.file("src/AkibaUtils/kotlin"))
-            classpath.from(projectDir.resolve("../akiba_framework/lib/ghidra.jar"))
-        }
-    }
-}
 
 repositories {
     mavenCentral()
 }
 
 val PublicConfiguration by configurations.register("Public")
+
+dokka {
+    dokkaPublications.html {
+        moduleName.set("Akiba Utils Module")
+        outputDirectory.set(layout.buildDirectory.dir("docs/html"))
+    }
+
+    dokkaSourceSets {
+        main {
+            sourceRoots.from(layout.projectDirectory.file("src/AkibaUtils/kotlin"))
+            // Resolve framework types (AgentModule, AkibaModule, ...) in KDoc/signatures.
+            classpath.from(PublicConfiguration)
+            classpath.from(projectDir.resolve("../akiba_framework/lib/ghidra.jar"))
+        }
+    }
+}
 
 /**
  * Optional: package module Kotlin sources into the module jar under
@@ -93,6 +94,7 @@ val underDevelopmentModules: List<String> = listOf()
 // Add your dependencies here
 dependencies {
     PublicConfiguration(project(":akiba_framework"))
+    dokkaPlugin(project(path = ":akiba_framework", configuration = "dokkaJsonPlugin"))
 }
 
 // If there are any finalize tasks in some modules, add them here

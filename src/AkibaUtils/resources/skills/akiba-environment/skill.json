@@ -1,0 +1,42 @@
+{
+  "id": "akiba-environment",
+  "name": "Akiba Environment",
+  "version": "1.0.0",
+  "description": "Workspace, binary store, project index, plan handles, and framework source lookup guide for the Akiba analysis environment.",
+  "entry": "instructions.md",
+  "tags": [
+    "environment",
+    "workspace",
+    "paths",
+    "binaries",
+    "project-index",
+    "plan-dsl",
+    "framework"
+  ],
+  "triggers": [
+    "where is the file",
+    "workspace layout",
+    "binary store",
+    "project index",
+    "binaries table",
+    "program-workspace",
+    "framework source",
+    "path"
+  ],
+  "requiredTools": [
+    "read_workspace_file",
+    "write_workspace_file",
+    "list_workspace_dir",
+    "grep_workspace",
+    "script_library",
+    "run_plan",
+    "read_skill",
+    "search_skill"
+  ],
+  "files": [
+    {
+      "path": "instructions.md",
+      "description": "Environment layout, storage locations, tool routing, plan handles, and source lookup rules"
+    }
+  ]
+}
